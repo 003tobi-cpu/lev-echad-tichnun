@@ -697,7 +697,7 @@
   const stName = id => (db.students.find(s => s.id === id) || {}).name || '';
   const firstName = id => { const s = db.students.find(x => x.id === id); return s ? (s.first || s.name.split(' ')[0]) : ''; };
   const skillName = k => k ? k.split('|')[1] : '';
-  const segP = on => `<div class="seg">${[['skill', 'לפי מיומנות'], ['student', 'לפי תלמידה'], ['groups', 'קבוצות']].map(x => `<a class="${x[0] === on ? 'on' : ''}" href="#pratani/${x[0]}">${x[1]}</a>`).join('')}</div>`;
+  const segP = on => `<div class="seg">${[['skill', 'לפי מיומנות'], ['student', 'לפי תלמידה'], ['groups', 'קבוצות'], ['day', 'קבוצה ליום']].map(x => `<a class="${x[0] === on ? 'on' : ''}" href="#pratani/${x[0]}">${x[1]}</a>`).join('')}</div>`;
   function noStudents() {
     return `<div class="empty-note">עוד אין כאן שמות של תלמידות.<br>מוסיפים פעם אחת, וזה נשמר לכל השנה.<div class="btns" style="justify-content:center"><button class="btn main" data-sheet="students">הוספת שמות התלמידות</button></div></div>`;
   }
@@ -741,6 +741,15 @@
       }).join('')).join('');
       const gs = db.groups.filter(g => g.members.includes(st.id));
       if (gs.length) html += `<h2 class="section-title">הקבוצות של ${esc(st.name)}</h2>` + gs.map(groupCard).join('');
+    } else if (mode === 'day') {
+      // קבוצה ליום אחד בלבד: בוחרים בנות בעצמך, מיומנות ומה עשינו. נשמר בהיסטוריה של כל בת
+      const list = Object.keys(db.plessons).filter(k => db.plessons[k].adhoc).sort((a, b) => b.localeCompare(a));
+      html += `<p class="hint-s">קבוצה לפעם אחת, לא קבועה. בוחרים את הבנות, את המיומנות, וכותבים מה עשינו. זה נשמר בהיסטוריה של כל בת.</p>
+        <div class="btns" style="margin:0 0 12px"><button class="btn main" data-newday="1">+ קבוצה חדשה להיום</button></div>`;
+      html += list.length ? list.map(k => { const x = sess(k); return `<a class="card pcard" href="#plesson/${k}"><div class="row1"><b>${x.skill ? esc(skillName(x.skill)) : 'בלי מיומנות'}</b><span class="hr">${short(x.date)}${x.date === today() ? ' · היום' : ''}</span></div>
+          ${x.P.did ? `<div class="sub" style="margin:2px 0 0;font-size:14px">${esc(x.P.did.length > 70 ? x.P.did.slice(0, 70) + '…' : x.P.did)}</div>` : ''}
+          <div class="chips-s">${x.members.map(id => `<span>${esc(stName(id))}</span>`).join('') || '<span>עוד לא נבחרו בנות</span>'}</div></a>`; }).join('')
+        : '<div class="empty-note">עוד אין קבוצות ליום. לוחצים על "קבוצה חדשה להיום".</div>';
     } else {
       html += `<div class="btns" style="margin:0 0 12px"><button class="btn main" data-sheet="group">+ קבוצה חדשה</button><a class="btn" href="#pweek">מערכת פרטני שבועית</a></div>`;
       html += db.groups.length ? db.groups.map(groupCard).join('') : '<div class="empty-note">עוד אין קבוצות. בוחרים מיומנות בלשונית "לפי מיומנות", ויוצרים קבוצה מהבנות שצריכות חיזוק.</div>';
@@ -810,8 +819,26 @@
     return `שלום,\nהיום בשיעור הפרטני עבדנו עם {שם}${sk ? ` על המיומנות "${sk}"` : ''}.${P.topic ? `\nנושא השיעור: ${P.topic}.` : ''}${P.hw ? `\nלשיעורי בית קיבלה משימה מיוחדת מהפרטני: ${P.hw}.` : ''}\nאשמח אם תעברו איתה על זה בבית.\nבברכה, ${S.teacher}`;
   }
   const msgFor = (x, id) => (x.P.msg || autoMsg(x)).split('{שם}').join(firstName(id));
+  // דף של קבוצה ליום אחד
+  function vPDay(key) {
+    const x = sess(key), P = x.P;
+    let html = `<div class="page"><a class="back" href="#pratani/day">${I.prev} לקבוצות ליום</a>
+      <div class="lesson-head"><div class="when">${nice(x.date)}</div><h1>קבוצה ליום</h1>
+        <div class="field"><span>הבנות בקבוצה היום${x.members.length ? ` (${x.members.length})` : ''}</span><div class="chips-s big">${db.students.map(st => `<button class="${x.members.includes(st.id) ? 'on' : ''}" data-pmember="${st.id}" aria-pressed="${x.members.includes(st.id)}">${esc(st.name)}</button>`).join('')}</div></div>
+        <label class="field"><span>על איזו מיומנות עבדנו</span><select class="inp" data-pf="skill"><option value="">בלי מיומנות</option>${window.SKILLS.map(g => `<optgroup label="${esc(g.group)}">` + g.items.map(it => { const k = g.group + '|' + it; return `<option value="${esc(k)}" ${k === x.skill ? 'selected' : ''}>${esc(it)}</option>`; }).join('') + '</optgroup>').join('')}</select></label>
+        <label class="field"><span>מה עשינו</span><textarea class="inp" data-f="did" style="min-height:110px" placeholder="למשל: קראנו קטע קצר ומצאנו את הרעיון המרכזי">${esc(P.did || '')}</textarea></label>
+      </div>`;
+    if (x.skill && x.members.length) {
+      html += `<div class="sec"><h2>איך הלך היום?</h2><div class="hint">לא חובה. מעדכנים את הרמה של כל בת ב"${esc(skillName(x.skill))}". זה מתעדכן גם בלשונית פרטני.</div>` +
+        x.members.map(id => { const l = (P.after || {})[id] || '', was = (P.before || {})[id] !== undefined ? P.before[id] : lvl(x.skill, id); return `<div class="lvrow"><span>${esc(stName(id))}${was ? `<small class="was">לפני: ${LVL[was]}</small>` : ''}</span><div class="lv3">${['G', 'Y', 'P'].map(v => `<button class="${v} ${l === v ? 'on' : ''}" data-lvlset="${esc(x.skill)}|${id}|${v}">${LVL[v]}</button>`).join('')}</div></div>`; }).join('') + '</div>';
+    }
+    html += `<p class="sub" style="text-align:center">נשמר לבד, ומופיע בהיסטוריה של כל בת שנבחרה.</p>
+      <div class="btns" style="justify-content:center"><a class="btn main" href="#pratani/day">סיום</a><button class="btn ghost" data-delday="${esc(key)}">מחיקת הקבוצה</button></div>`;
+    return html + '</div>' + tabbar('pratani');
+  }
   function vPLesson(key) {
     const x = sess(key), P = x.P, s = x.slot;
+    if (P.adhoc) return vPDay(key);
     if (!s.id) return vPWeek();
     const sk = SK();
     let html = `<div class="page"><a class="back" href="#pweek/${weekStart(x.date)}">${I.prev} למערכת הפרטני</a>
@@ -921,7 +948,7 @@
       return `<div class="hist-card"><div class="row1"><b>${k ? esc(skillName(k)) : 'בלי מיומנות'}</b><span class="cnt">${arr.length} שיעורים</span></div>
         ${k ? `<div class="journey">${start ? `<span class="st ${start}">${LVL[start]}</span> ← ` : ''}<span class="st ${now}">${now ? LVL[now] : 'לא סומן'}</span>${start ? '' : '<small>היום</small>'}</div>` : ''}
         ${verdict}
-        <div class="hist-list">${arr.map(x => { const a = (x.P.after || {})[st.id]; return `<a href="#plesson/${x.key}"><span>${short(x.date)}</span><span class="t">${x.P.topic ? esc(x.P.topic) : (x.g ? esc(x.g.name) : 'פרטני')}</span>${a ? `<span class="st xs ${a}">${LVL[a]}</span>` : ''}</a>`; }).join('')}</div></div>`;
+        <div class="hist-list">${arr.map(x => { const a = (x.P.after || {})[st.id]; return `<a href="#plesson/${x.key}"><span>${short(x.date)}</span><span class="t">${x.P.topic ? esc(x.P.topic) : x.P.adhoc ? 'קבוצה ליום' + (x.P.did ? ': ' + esc(x.P.did.length > 40 ? x.P.did.slice(0, 40) + '…' : x.P.did) : '') : (x.g ? esc(x.g.name) : 'פרטני')}</span>${a ? `<span class="st xs ${a}">${LVL[a]}</span>` : ''}</a>`; }).join('')}</div></div>`;
     }).join('');
     return html;
   }
@@ -1005,7 +1032,7 @@
     }
   }
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-assign],[data-go],[data-sheet],[data-close],[data-held],[data-hwchk],[data-upload],[data-claude],[data-printed],[data-open],[data-print],[data-rmfile],[data-rmact],[data-intlpick],[data-intlback],[data-intladd],[data-intlfree],[data-savetest],[data-deltest],[data-saveunit],[data-delunit],[data-addown],[data-rmown],[data-skill],[data-skilltest],[data-lvl],[data-lvlset],[data-pheld],[data-allg],[data-mkgroup],[data-savestudents],[data-savegroup],[data-delgroup],[data-saveslot],[data-delslot],[data-pmember],[data-sendmsg],[data-msgreset],[data-printpage],[data-sharemonth],[data-backup],[data-restore],[data-newpin],[data-cloudin],[data-cloudout]');
+    const t = e.target.closest('[data-assign],[data-go],[data-sheet],[data-close],[data-held],[data-hwchk],[data-upload],[data-claude],[data-printed],[data-open],[data-print],[data-rmfile],[data-rmact],[data-intlpick],[data-intlback],[data-intladd],[data-intlfree],[data-savetest],[data-deltest],[data-saveunit],[data-delunit],[data-addown],[data-rmown],[data-skill],[data-skilltest],[data-lvl],[data-lvlset],[data-pheld],[data-allg],[data-mkgroup],[data-savestudents],[data-savegroup],[data-delgroup],[data-saveslot],[data-delslot],[data-pmember],[data-newday],[data-delday],[data-sendmsg],[data-msgreset],[data-printpage],[data-sharemonth],[data-backup],[data-restore],[data-newpin],[data-cloudin],[data-cloudout]');
     if (!t) return;
     const d = t.dataset, key = route().args[0];
     if (d.close !== undefined && e.target !== t) return;
@@ -1115,6 +1142,8 @@
       saveNow(); render(); return toast('שעת הפרטני נשמרה');
     }
     if (d.delslot) { if (!confirm('למחוק את שעת הפרטני הקבועה?')) return; db.pslots = db.pslots.filter(x => x.id !== d.delslot); saveNow(); return render(); }
+    if (d.newday) { const k = today() + '|d' + Date.now().toString(36); db.plessons[k] = { adhoc: 1, members: [], skill: '' }; saveNow(); return go('plesson/' + k); }
+    if (d.delday) { if (!confirm('למחוק את הקבוצה הזו? היא תימחק גם מההיסטוריה של הבנות.')) return; delete db.plessons[d.delday]; saveNow(); return go('pratani/day'); }
     if (d.pmember) { const o = W(key), x = sess(key); o.members = x.members.includes(d.pmember) ? x.members.filter(i => i !== d.pmember) : x.members.concat(d.pmember); saveNow(); return render(); }
     if (d.msgreset) { delete W(key).msg; saveNow(); return render(); }
     if (d.sendmsg) { const ok = await shareText(msgFor(sess(key), d.sendmsg)); if (ok) { const o = W(key); o.sent = o.sent || {}; o.sent[d.sendmsg] = true; saveNow(); render(); } return; }
