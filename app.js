@@ -31,7 +31,12 @@
   }
   // שעות הפרטני זזו (pslotMoves ב-data.js): מעבירים פעם אחת את השעות הקבועות, עם הקבוצות שלהן
   function movePslots() {
-    if (db.pmoved1215 || !(S.pslotMoves || []).length) return false;
+    // שעת פרטני כפולה (אותו יום ואותה שעה) נשארת פעם אחת – עדיפות לזו שיש לה קבוצה
+    const seen = {}, before = db.pslots.length;
+    db.pslots.slice().sort((a, b) => (b.groupId ? 1 : 0) - (a.groupId ? 1 : 0)).forEach(x => { const k = x.day + '|' + x.h; if (!x.time && seen[k]) x._dup = 1; else seen[k] = 1; });
+    db.pslots = db.pslots.filter(x => !x._dup);
+    const dup = db.pslots.length !== before;
+    if (db.pmoved1215 || !(S.pslotMoves || []).length) return dup;
     S.pslotMoves.forEach(([d, from, to]) => {
       const s = db.pslots.find(x => +x.day === d && +x.h === from);
       if (s && !db.pslots.some(x => +x.day === d && +x.h === to)) s.h = to;
@@ -92,6 +97,8 @@
   // מיזוג: כשיש שינויים בשני הצדדים, מאחדים. במקרה של סתירה – מה שבמכשיר הזה גובר.
   function merge(a, b) {
     if (b === undefined) return a;
+    // רשימה ריקה במכשיר לא מוחקת רשימה מלאה בענן (למשל מכשיר חדש לפני שהנתונים הגיעו)
+    if (Array.isArray(a) && Array.isArray(b) && a.length && !b.length) return a;
     if (isObj(a) && isObj(b)) { const o = {}; new Set([...Object.keys(a), ...Object.keys(b)]).forEach(k => { o[k] = merge(a[k], b[k]); }); return o; }
     if (Array.isArray(a) && Array.isArray(b) && a.length && b.length && [...a, ...b].every(x => isObj(x) && x.id)) {
       const m = new Map(a.map(x => [x.id, x])); b.forEach(x => m.set(x.id, merge(m.get(x.id), x))); return [...m.values()];
@@ -156,7 +163,9 @@
     const { data: { session } } = await sb.auth.getSession();
     cloudUser = session ? session.user : null;
     if (!cloudUser) return;
-    if (meta().user !== cloudUser.id) setMeta({ user: cloudUser.id, at: null, dirty: true }); // חיבור ראשון במכשיר: ממזגים את מה שכבר יש בו
+    // מכשיר חדש וריק: לוקחים את מה שבענן כמו שהוא. מכשיר שכבר יש בו נתונים: ממזגים
+    const fresh = !Object.keys(db.lessons).length && !db.students.length && !db.groups.length && !db.units.length && !db.tests.length;
+    if (meta().user !== cloudUser.id) setMeta({ user: cloudUser.id, at: null, dirty: !fresh }); // חיבור ראשון במכשיר: ממזגים את מה שכבר יש בו
     await Promise.race([cloudPull().catch(() => {}), new Promise(r => setTimeout(r, 5000))]);
     sb.channel('planner').on('postgres_changes', { event: '*', schema: 'public', table: 'planner_state', filter: 'user_id=eq.' + cloudUser.id }, p => {
       const n = p.new; if (n && n.updated_at && n.updated_at !== meta().at && !pushing) applyRemote(n.data, n.updated_at);
